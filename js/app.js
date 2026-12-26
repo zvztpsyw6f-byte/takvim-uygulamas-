@@ -18,6 +18,19 @@ import {
   uid,
 } from './store.js';
 import { generateSchedule } from './scheduler.js';
+import {
+  getSyncStatus,
+  initSync,
+  loadSupabaseConfig,
+  pullLatestState,
+  pushStateNow,
+  saveSupabaseConfig,
+  scheduleCloudPush,
+  setSyncStatusListener,
+  signInWithEmail,
+  signOutCloud,
+  signUpWithEmail,
+} from './sync.js';
 
 // ---------- İkonlar (çevrimdışı uyumlu SVG) ----------
 const ICONS = {
@@ -71,12 +84,21 @@ function applyTheme() {
   document.documentElement.setAttribute('data-theme', state.theme || 'dark');
 }
 
+function applyRemoteState(remoteState) {
+  state = { ...createSampleState(), ...remoteState };
+  saveState(state);
+  applyTheme();
+  updateBadges();
+  renderCurrentView();
+}
+
 function persistAndReplan(notifyMsg = '') {
   const result = generateSchedule(state);
   state.blocks = result.blocks;
   state.warnings = result.warnings;
   state.lastGeneratedAt = result.lastGeneratedAt;
   saveState(state);
+  scheduleCloudPush(state);
   updateBadges();
   renderCurrentView();
   if (notifyMsg) showToast(notifyMsg);
@@ -84,6 +106,7 @@ function persistAndReplan(notifyMsg = '') {
 
 function persistOnly(notifyMsg = '') {
   saveState(state);
+  scheduleCloudPush(state);
   updateBadges();
   renderCurrentView();
   if (notifyMsg) showToast(notifyMsg);
@@ -132,12 +155,17 @@ function updateBadges() {
   }
 
   const info = document.getElementById('lastSyncInfo');
-  if (info && state.lastGeneratedAt) {
-    const t = new Date(state.lastGeneratedAt).toLocaleTimeString('tr-TR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    info.textContent = `Son planlama: ${t}`;
+  if (info) {
+    const sync = getSyncStatus();
+    if (sync.mode === 'connected' || sync.mode === 'syncing') {
+      info.textContent = `Bulut: ${sync.message}`;
+    } else if (state.lastGeneratedAt) {
+      const t = new Date(state.lastGeneratedAt).toLocaleTimeString('tr-TR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      info.textContent = `Son planlama: ${t}`;
+    }
   }
 }
 
@@ -826,6 +854,16 @@ function renderSettings(root) {
 
       <div class="card">
         <div class="card-title">
+          <span>Bulut Senkronizasyonu (Supabase)</span>
+          <span class="pill ${getSyncStatus().mode === 'connected' ? 'pill-low' : getSyncStatus().mode === 'error' ? 'pill-high' : ''}" id="syncStatusPill">
+            ${esc(getSyncStatus().message)}
+          </span>
+        </div>
+        ${renderCloudCardBody()}
+      </div>
+
+      <div class="card">
+        <div class="card-title">
           <span>Yedek & Veri Yönetimi</span>
           <span class="stat-meta">Toplam kayıtlı çalışma: ${formatMinutes(totalLogsMins)}</span>
         </div>
@@ -839,16 +877,16 @@ function renderSettings(root) {
           <button class="btn btn-danger btn-sm" id="btnClearAll">Tümünü Temizle</button>
         </div>
         <p class="stat-meta" style="margin-top:12px">
-          Veriler şu an bu cihazın tarayıcısında saklanır. Telefon ve bilgisayar arasında anlık senkron için klasördeki <code>supabase/schema.sql</code> dosyasını Supabase'e bağlayabilirsin.
+          Tüm değişikliklerin önce cihazında (çevrimdışı) saklanır; yukarıda Supabase hesabı bağladığında telefon ve bilgisayar otomatik senkronize olur.
         </p>
       </div>
 
       <div class="card">
-        <div class="card-title"><span>GitHub, Vercel ve Telefona Kurulum</span></div>
+        <div class="card-title"><span>Telefona Kurulum</span></div>
         <ol class="guide-steps">
-          <li><strong>GitHub:</strong> Yeni bir repo aç (<code>ders-takvim</code>) ve bu klasördeki dosyaları yükle.</li>
-          <li><strong>Vercel:</strong> GitHub hesabınla giriş yap → repoyu seç → <strong>Deploy</strong> de (kurulum gerektirmez).</li>
-          <li><strong>iPhone / Android:</strong> Vercel linkini Safari veya Chrome'da aç → <strong>Ana Ekrana Ekle</strong> seç; uygulama gibi açılır.</li>
+          <li><strong>iPhone (Safari):</strong> Canlı linki Safari'de aç → <strong>Paylaş</strong> → <strong>Ana Ekrana Ekle</strong> seç.</li>
+          <li><strong>Android (Chrome):</strong> Linki aç → sağ üst menü → <strong>Uygulamayı yükle</strong> seç.</li>
+          <li><strong>Bulut Senkron:</strong> Supabase'te <code>supabase/schema.sql</code> dosyasını çalıştırıp Project URL ve Anon Key'i yukarıya yapıştır.</li>
         </ol>
       </div>
     </div>
@@ -926,6 +964,133 @@ function renderSettings(root) {
     state.logs = [];
     state.warnings = [];
     persistOnly('Tüm veriler temizlendi.');
+  });
+
+  bindCloudControls(root);
+}
+
+function renderCloudCardBody() {
+  const cfg = loadSupabaseConfig();
+  const sync = getSyncStatus();
+  const hasCfg = Boolean(cfg.url && cfg.anonKey);
+
+  if (sync.mode === 'connected' || (sync.mode === 'syncing' && sync.email)) {
+    return `
+      <div class="form-stack">
+        <div class="stat-meta">Giriş yapıldı: <strong>${esc(sync.email || '')}</strong></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn btn-primary btn-sm" id="btnSyncNow">Şimdi Senkronize Et</button>
+          <button class="btn btn-ghost btn-sm" id="btnCloudSignOut">Çıkış Yap</button>
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div class="form-stack">
+      <div class="field">
+        <label>Supabase Project URL</label>
+        <input class="input" id="sbUrl" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url)}" />
+      </div>
+      <div class="field">
+        <label>Supabase Anon / Publishable Key</label>
+        <input class="input" id="sbKey" type="password" placeholder="eyJ... veya sb_publishable_..." value="${esc(cfg.anonKey)}" />
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button class="btn btn-soft btn-sm" id="btnSaveSbCfg">Bağlantıyı Kaydet</button>
+        ${hasCfg ? `<button class="btn btn-ghost btn-sm" id="btnClearSbCfg">Temizle</button>` : ''}
+      </div>
+      ${
+        hasCfg
+          ? `
+        <hr style="border:none;border-top:1px solid var(--border);margin:4px 0" />
+        <div class="form-row">
+          <div class="field">
+            <label>E-posta</label>
+            <input class="input" id="sbEmail" type="email" placeholder="ornek@mail.com" />
+          </div>
+          <div class="field">
+            <label>Şifre</label>
+            <input class="input" id="sbPass" type="password" placeholder="En az 6 karakter" />
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn btn-primary btn-sm" id="btnCloudSignIn">Giriş Yap</button>
+          <button class="btn btn-soft btn-sm" id="btnCloudSignUp">Kayıt Ol</button>
+        </div>`
+          : `<div class="stat-meta">1) Supabase'te ücretsiz proje aç 2) <code>supabase/schema.sql</code> dosyasını SQL Editor'de çalıştır 3) Project URL ve Anon Key'i buraya yapıştır.</div>`
+      }
+    </div>`;
+}
+
+function bindCloudControls(root) {
+  root.querySelector('#btnSaveSbCfg')?.addEventListener('click', async () => {
+    const url = root.querySelector('#sbUrl').value.trim();
+    const key = root.querySelector('#sbKey').value.trim();
+    saveSupabaseConfig(url, key);
+    if (url && key) {
+      await initSync(applyRemoteState);
+      showToast('Supabase bağlantısı kaydedildi.');
+    } else {
+      showToast('Yerel moda dönüldü.');
+    }
+    renderCurrentView();
+  });
+
+  root.querySelector('#btnClearSbCfg')?.addEventListener('click', () => {
+    saveSupabaseConfig('', '');
+    showToast('Supabase ayarları temizlendi.');
+    renderCurrentView();
+  });
+
+  root.querySelector('#btnCloudSignIn')?.addEventListener('click', async () => {
+    const email = root.querySelector('#sbEmail').value.trim();
+    const pass = root.querySelector('#sbPass').value;
+    if (!email || !pass) return showToast('E-posta ve şifre gir.');
+    try {
+      await signInWithEmail(email, pass);
+      const pulled = await pullLatestState(applyRemoteState, {
+        allowSeedPush: true,
+        getLocalState: () => state,
+      });
+      showToast(pulled ? 'Giriş yapıldı ve buluttaki veriler yüklendi!' : 'Giriş yapıldı ve verilerin bulutla eşlendi!');
+      renderCurrentView();
+    } catch (err) {
+      showToast(`Giriş hatası: ${err.message || err}`);
+    }
+  });
+
+  root.querySelector('#btnCloudSignUp')?.addEventListener('click', async () => {
+    const email = root.querySelector('#sbEmail').value.trim();
+    const pass = root.querySelector('#sbPass').value;
+    if (!email || pass.length < 6) return showToast('Geçerli e-posta ve en az 6 karakter şifre gir.');
+    try {
+      const res = await signUpWithEmail(email, pass);
+      if (res.needsConfirm) {
+        showToast('Kayıt oluşturuldu! E-postanı doğrulayıp giriş yapabilirsin.');
+      } else {
+        await pushStateNow(state);
+        showToast('Kayıt tamamlandı ve verilerin buluta kaydedildi!');
+      }
+      renderCurrentView();
+    } catch (err) {
+      showToast(`Kayıt hatası: ${err.message || err}`);
+    }
+  });
+
+  root.querySelector('#btnSyncNow')?.addEventListener('click', async () => {
+    const pulled = await pullLatestState(applyRemoteState, {
+      allowSeedPush: true,
+      getLocalState: () => state,
+    });
+    if (!pulled) await pushStateNow(state);
+    showToast('Senkronizasyon tamamlandı.');
+    renderCurrentView();
+  });
+
+  root.querySelector('#btnCloudSignOut')?.addEventListener('click', async () => {
+    await signOutCloud();
+    showToast('Çıkış yapıldı.');
+    renderCurrentView();
   });
 }
 
@@ -1317,6 +1482,23 @@ function init() {
 
   updateBadges();
   renderCurrentView();
+
+  // Supabase bulut senkronizasyonu (ayarlıysa otomatik bağlanır)
+  setSyncStatusListener((sync) => {
+    updateBadges();
+    const pill = document.getElementById('syncStatusPill');
+    if (pill) {
+      pill.textContent = sync.message;
+      pill.className = `pill ${sync.mode === 'connected' ? 'pill-low' : sync.mode === 'error' ? 'pill-high' : ''}`;
+    }
+  });
+  initSync(applyRemoteState);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && getSyncStatus().mode === 'connected') {
+      pullLatestState(applyRemoteState).catch(() => {});
+    }
+  });
 
   // Çevrimdışı PWA desteği
   if ('serviceWorker' in navigator) {
