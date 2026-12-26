@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="DersTakvim" />
+  <meta name="description" content="Ödev teslim tarihlerine ve haftalık rutinlere göre otomatik ders çalışma programı çıkaran akıllı takvim uygulaması." />
+  <title>DersTakvim — Akıllı Çalışma Planlayıcı</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Masaüstü Sol Menü -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="./icon.svg" alt="DersTakvim" class="brand-icon" />
+        <div>
+          <div class="brand-name">DersTakvim</div>
+          <div class="brand-sub">Akıllı Çalışma Planı</div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-block" id="btnQuickAddDesktop">
+        <span class="icon-inline" data-icon="plus"></span>
+        Yeni Ödev Ekle
+      </button>
+
+      <nav class="side-nav" aria-label="Ana menü">
+        <button class="nav-item active" data-tab="today">
+          <span data-icon="sun"></span>
+          <span>Bugün</span>
+          <span class="nav-badge" id="badgeToday" hidden>0</span>
+        </button>
+        <button class="nav-item" data-tab="calendar">
+          <span data-icon="calendar"></span>
+          <span>Takvim</span>
+        </button>
+        <button class="nav-item" data-tab="tasks">
+          <span data-icon="check-square"></span>
+          <span>Ödevler</span>
+          <span class="nav-badge" id="badgeTasks" hidden>0</span>
+        </button>
+        <button class="nav-item" data-tab="routines">
+          <span data-icon="repeat"></span>
+          <span>Rutinler</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span data-icon="settings"></span>
+          <span>Ayarlar</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-ghost btn-block" id="btnReplanDesktop">
+          <span class="icon-inline" data-icon="refresh"></span>
+          Yeniden Planla
+        </button>
+        <div class="sidebar-hint" id="lastSyncInfo">Otomatik plan güncel</div>
+      </div>
+    </aside>
+
+    <!-- Ana İçerik -->
+    <div class="main-wrap">
+      <header class="mobile-header">
+        <div class="brand compact">
+          <img src="./icon.svg" alt="DersTakvim" class="brand-icon sm" />
+          <span class="brand-name">DersTakvim</span>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="btnReplanMobile" title="Programı yeniden planla" aria-label="Yeniden planla">
+            <span data-icon="refresh"></span>
+          </button>
+          <button class="icon-btn accent" id="btnQuickAddMobile" title="Ödev ekle" aria-label="Ödev ekle">
+            <span data-icon="plus"></span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="viewContainer"></main>
+    </div>
+
+    <!-- Mobil Alt Sekme Çubuğu -->
+    <nav class="bottom-nav" aria-label="Alt menü">
+      <button class="bottom-item active" data-tab="today">
+        <span data-icon="sun"></span>
+        <span>Bugün</span>
+      </button>
+      <button class="bottom-item" data-tab="calendar">
+        <span data-icon="calendar"></span>
+        <span>Takvim</span>
+      </button>
+      <button class="bottom-item" data-tab="tasks">
+        <span data-icon="check-square"></span>
+        <span>Ödevler</span>
+      </button>
+      <button class="bottom-item" data-tab="routines">
+        <span data-icon="repeat"></span>
+        <span>Rutinler</span>
+      </button>
+      <button class="bottom-item" data-tab="settings">
+        <span data-icon="settings"></span>
+        <span>Ayarlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal / Alt Sayfa -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal-sheet" role="dialog" aria-modal="true" id="modalSheet">
+      <div class="modal-header">
+        <h2 id="modalTitle">Başlık</h2>
+        <button class="icon-btn" id="modalClose" aria-label="Kapat">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Bildirim Toast -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
