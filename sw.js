@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ders-takvim-v2';
+const CACHE_NAME = 'ders-takvim-v3';
 const ASSETS = [
   './',
   './index.html',
