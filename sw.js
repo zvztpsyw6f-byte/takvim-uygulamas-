@@ -1,12 +1,14 @@
-const CACHE_NAME = 'ders-takvim-v1';
+const CACHE_NAME = 'ders-takvim-v2';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
   './icon.svg',
+  './js/config.js',
   './js/store.js',
   './js/scheduler.js',
+  './js/sync.js',
   './js/app.js'
 ];
 
@@ -28,6 +30,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  if (!event.request.url.startsWith(self.location.origin)) return;
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
